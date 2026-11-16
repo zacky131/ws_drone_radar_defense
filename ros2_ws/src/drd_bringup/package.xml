@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>drd_bringup</name>
+  <version>0.1.0</version>
+  <description>Launch for the drone radar defense demo: Gazebo, N PX4 SITL instances, uXRCE-DDS agent, ros_gz bridge, RViz2, QGroundControl.</description>
+  <maintainer email="zacky.asyari1986@gmail.com">t462</maintainer>
+  <license>Proprietary</license>
+
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>drd_viz</exec_depend>
+  <exec_depend>drd_world</exec_depend>
+  <exec_depend>drd_target</exec_depend>
+  <exec_depend>drd_sensors</exec_depend>
+  <exec_depend>drd_fusion</exec_depend>
+  <exec_depend>drd_control</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

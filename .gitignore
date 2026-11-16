@@ -1,0 +1,13 @@
+# Code only (user decision 2026-11-16): everything is ignored except the ROS 2 sources, scripts and
+# tests. Data, results, docs, decks, videos and drone_radar.pptx (confidential) stay out of git.
+/*
+!/.gitignore
+!/ros2_ws/
+/ros2_ws/*
+!/ros2_ws/src/
+!/scripts/
+!/tests/
+
+__pycache__/
+*.pyc
+scripts/.radius_table.npz

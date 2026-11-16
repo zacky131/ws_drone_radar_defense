@@ -1,0 +1,57 @@
+# Sensor models: the error budget of the deck, applied to Gazebo truth.
+# Errors are Gauss-Markov processes: 1 sigma plus a correlation time tau in s
+# (tau: 0 = white, new every frame; tau: null = constant for the whole run).
+# Biases that change slowly do not average out over frames, which is why the fused fix is
+# scored with a snapshot covariance, not only the EKF's (see drd_fusion/master_fusion.py).
+
+seed: 1                         # change for a different draw of the per-drone biases
+
+camera:                         # slide 10
+  rate: 20                      # Hz per drone (deck: 10-30 Hz)
+  target_size: 0.35             # m
+  pixels: [1920, 1080]
+  modes:                        # IFOV per mode; FOV = pixels * IFOV
+    wide: {ifov: 273.0e-6}      # ~30 deg HFOV
+    mid:  {ifov: 120.0e-6}      # ~13 deg HFOV
+  zoom_range: 250               # m to the aim point beyond which the camera uses mid zoom
+  p_detect: {px50: 6.0, width: 1.0, min_px: 3.0}   # logistic in pixels on target: 50 % at 6 px; none below 3 px
+                                # (without the floor the tail gave ~1 %/frame at 1.6 px: sporadic 'detections' at 1.8 km)
+  centroid_kappa: 0.07          # centroid 1 sigma = kappa * target extent (review note 4)
+  size_sigma_px: 1.0            # 1 sigma of the measured target extent (range-from-size cue, S2)
+  pointing_tau: 0.3             # s, gimbal lag towards the commanded aim point
+  untasked_after: 2.0           # s without an aim point: camera not tasked, no detections
+  mount_height: 0.1             # m, camera above the airframe origin
+  sigma_model: anisotropic      # reported angle sigma per axis (heading on azimuth only); isotropic = before 2026-11-16
+
+errors:                         # per drone, slide 10 (1 sigma)
+  heading:   {sigma_deg: 0.4,  tau: 60}     # rotates the line of sight about the vertical
+  gimbal:    {sigma_deg: 0.2,  tau: 5}      # per axis (pan, tilt)
+  boresight: {sigma_deg: 0.15, tau: null}   # per axis, camera-to-gimbal alignment
+  sync:      {sigma_ms: 20,    tau: null}   # camera exposure vs GNSS time stamp
+
+gnss:
+  mode: rtk                     # rtk | l1l5 | l1  (launch arg gnss:=...)
+  tau: 60
+  # fraction of the error variance shared by all drones (nearby receivers see the same
+  # satellites and atmosphere; review note 1). 0 reproduces the deck's independent model.
+  common_fraction: 0.0
+  modes:                        # 1 sigma, m; the deck gives vertical values, horizontal = v/2 assumed
+    rtk:  {horizontal: 0.02, vertical: 0.03}
+    l1l5: {horizontal: 0.6,  vertical: 1.2}
+    l1:   {horizontal: 1.5,  vertical: 3.0}
+
+link:                           # slave -> master (the master's own camera has no link)
+  latency_ms: 30
+  jitter_ms: 15
+  drop: 0.02                    # probability that a message is lost
+
+radar:                          # slide 18; position and height from site.yaml
+  period: 2.0                   # s between updates (deck: 1-4 s)
+  latency: 0.3                  # s from measurement to delivery
+  sigma_range: 3.0              # m
+  sigma_azimuth_deg: 0.8
+  sigma_elevation_deg: 1.5
+  max_range: 2000               # m
+  min_range: 30
+  p_detect: 0.95
+  coast: 3                      # missed updates before the track is dropped

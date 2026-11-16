@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>drd_control</name>
+  <version>0.1.0</version>
+  <description>Formation control for the drone radar defense demo: PX4 offboard station keeping around the target, gimbal ROI.</description>
+  <maintainer email="zacky.asyari1986@gmail.com">t462</maintainer>
+  <license>Proprietary</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>px4_msgs</exec_depend>
+  <exec_depend>drd_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>rosidl_runtime_py</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>drd_world</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

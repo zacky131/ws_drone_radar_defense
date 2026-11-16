@@ -1,0 +1,59 @@
+# Hostile target trajectories, ENU metres in the site's map frame (protected asset at the
+# origin, ground at z = 0). Pick one with the launch arg target:=<name>, or switch at runtime:
+#   ros2 param set /target trajectory fpv        (restarts from t = 0)
+#   ros2 service call /drd/target/restart std_srvs/srv/Trigger   (re-reads this file)
+#
+# types: hover {position, sway, yaw}
+#        path  {waypoints, speed, accel, decel, weave: {amplitude, period, vertical}, end: hold|loop}
+#        orbit {center, radius, altitude, speed, clockwise}
+
+hover:
+  description: loiters ~220 m from the asset (radar-free detection range), slow wind wander
+  type: hover
+  position: [180, 120, 50]
+  sway: 0.8
+
+straight:
+  description: inbound at a typical small-quad cruise speed from 1.7 km, holds over the asset
+  type: path
+  waypoints: [[1400, 950, 80], [0, 0, 40]]
+  speed: 18
+  decel: 3
+
+weave:
+  description: evasive inbound, lateral and vertical weave
+  type: path
+  waypoints: [[1200, -900, 70], [0, 0, 40]]
+  speed: 20
+  decel: 3
+  weave: {amplitude: 20, period: 12, vertical: 5}
+
+fpv:
+  description: fast FPV attack (slide 7), launches 1.9 km out, dives on the asset at 45 m/s
+  type: path
+  waypoints: [[1800, 500, 120], [0, 0, 25]]
+  speed: 45
+  accel: 10
+
+weave_sector:
+  description: as weave, but inbound from bearing 40 deg (inside the radar-free patrol sector)
+  type: path
+  waypoints: [[964, 1149, 70], [0, 0, 40]]
+  speed: 20
+  decel: 3
+  weave: {amplitude: 20, period: 12, vertical: 5}
+
+fpv_sector:
+  description: as fpv, but launched from bearing 30 deg (inside the radar-free patrol sector)
+  type: path
+  waypoints: [[934, 1618, 120], [0, 0, 25]]
+  speed: 45
+  accel: 10
+
+orbit:
+  description: reconnaissance loiter around the asset, outside the dock ring
+  type: orbit
+  center: [0, 0]
+  radius: 350
+  altitude: 70
+  speed: 12

@@ -1,0 +1,65 @@
+# Demo site. Single source for the Gazebo world, RViz overlays, spawn poses and (later) the
+# radar emulator. Positions are ENU metres relative to the origin = centre of the protected asset.
+name: drd_site
+
+origin:            # geodetic anchor of the shared "map" frame
+  lat: 36.1458     # Gumi, near Kumoh National Institute of Technology
+  lon: 128.3932
+  alt: 50.0
+
+ground_size: 6000  # m, square
+
+asset:
+  label: PROTECTED ASSET
+  pad: [130, 100]               # concrete apron, sx sy
+  fence: [120, 90, 2.5]         # sx sy height
+  buildings:                    # x y sx sy height
+    - [0, 5, 36, 22, 12]
+    - [-38, 22, 18, 14, 8]
+    - [34, 24, 16, 12, 6]
+  tanks:                        # x y radius height
+    - [-34, -24, 7, 10]
+    - [-14, -26, 7, 10]
+  mast: [42, -30, 30]           # comms mast x y height
+
+radar:
+  label: RADAR
+  position: [-95, -70]
+  mast_height: 12
+  rotation_period: 2.0          # s, antenna spin (visual only)
+  rings: [1000, 2000]           # m, nominal / max detection range drawn in RViz
+
+docks:                          # drone i spawns at docks[i] (master first)
+  - {name: M,  position: [78, -62]}
+  - {name: D1, position: [141, 141]}
+  - {name: D2, position: [141, -141]}
+  - {name: D3, position: [-141, -141]}
+  - {name: D4, position: [-141, 141]}
+dock_ring: 200                  # m, slide 7 "d": dock distance from the asset
+
+patrol:                         # radar-free configuration (S2): the master patrols the threat sector
+  bearing_deg: 34               # ENU azimuth of the expected threat axis, seen from the asset
+  radius: 250                   # m from the asset
+  arc_deg: 80                   # flown back and forth, centred on bearing_deg
+  altitude: 70                  # m
+  speed: 8                      # m/s
+  sweep_deg: 40                 # the camera sweeps +-sweep_deg about the outward direction
+  sweep_period: 10              # s
+  aim_range: 220                # m, focus distance (< camera zoom_range, so the wide FOV is used)
+  aim_alt: 70                   # m, expected target altitude
+
+roads:                          # x0 y0 x1 y1 width
+  - [-60, 0, -3000, 0, 8]
+  - [0, -45, 0, -3000, 6]
+
+trees:                          # clusters: x y radius count (positions are seeded, reproducible)
+  - [520, 380, 120, 25]
+  - [-620, 420, 150, 30]
+  - [330, -700, 130, 25]
+  - [-480, -560, 110, 20]
+  - [950, -120, 160, 30]
+  - [-1100, -250, 140, 25]
+
+gui_camera: [-140, -140, 75, 0, 0.33, 0.785]   # Gazebo GUI start view: x y z roll pitch yaw
+rviz_view: {distance: 750, pitch: 0.75, yaw: 3.93}
+marker_scale: 4.0               # RViz halo/label/trail size factor, so drones show at site scale

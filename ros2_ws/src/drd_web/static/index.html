@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drone Radar Defense Console</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%23f0b429' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23ff8c1a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports": {"three": "./vendor/three.module.js", "three/addons/": "./vendor/"}}</script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13"/><circle cx="16" cy="16" r="4"/></svg>
+    <div><div class="title">Drone Radar Defense</div><div class="subtitle">cooperative 3D localization console</div></div>
+  </div>
+  <div class="sim-state">
+    <span id="simPill" class="pill">connecting</span>
+    <span id="simInfo" class="muted"></span>
+  </div>
+  <div class="clock">
+    <span id="simTime" class="mono">t –</span>
+    <span id="conn" class="conn" title="live stream"></span>
+  </div>
+</header>
+<div id="offline" class="offline">No connection to the console server, retrying…
+  If this does not go away, restart it: <code>~/ws_drone_radar_defense/scripts/web.sh --restart</code></div>
+
+<main>
+  <aside class="left panel">
+    <section class="card">
+      <h2>Scenario</h2>
+      <div id="scenarioList" class="scenarios"></div>
+    </section>
+
+    <section class="card">
+      <h2>Launch options</h2>
+      <div class="form">
+        <label>Drones <select id="optN"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+        <label>GNSS <select id="optGnss"></select></label>
+        <label>Target <select id="optTarget"><option value="">scenario default</option></select></label>
+        <label>Target delay, s <input id="optDelay" type="number" min="0" max="120" step="5" value="0"></label>
+      </div>
+      <div class="checks">
+        <span class="muted small">Windows</span>
+        <label><input id="optGui" type="checkbox" checked> Gazebo</label>
+        <label><input id="optRviz" type="checkbox" checked> RViz2</label>
+        <label><input id="optQgc" type="checkbox" checked> QGC</label>
+      </div>
+      <div class="buttons">
+        <button id="launchBtn" class="primary">Launch</button>
+        <button id="stopBtn" class="danger">Stop</button>
+      </div>
+      <div id="launchCmd" class="mono small muted cmd"></div>
+    </section>
+
+    <section class="card">
+      <h2>Commands</h2>
+      <div class="buttons grid3">
+        <button data-cmd="engage" title="Scramble all drones (/drd/engage)">Engage</button>
+        <button data-cmd="rtb" title="All drones back to their docks and land (/drd/rtb)">Return</button>
+        <button data-cmd="fail_master" class="warn" title="Simulate master loss: it lands and goes silent (/drd/fail_master)">Fail master</button>
+      </div>
+      <div class="row">
+        <select id="cmdTarget"></select>
+        <button id="targetBtn" title="Switch the target trajectory (restarts it)">Set target</button>
+        <button data-cmd="target_restart" title="Restart the target, re-reading trajectories.yaml">↺</button>
+      </div>
+    </section>
+  </aside>
+
+  <section class="view">
+    <div id="scene"></div>
+    <div class="overlay top-left">
+      <div id="banner" class="banner"></div>
+    </div>
+    <div class="overlay top-right toolbar">
+      <div class="seg" id="views">
+        <button data-view="overview" class="on">Overview</button>
+        <button data-view="asset">Asset</button>
+        <button data-view="top">Top</button>
+        <button data-view="target">Follow target</button>
+        <button data-view="master">Follow master</button>
+      </div>
+      <div class="seg" id="layers">
+        <button data-layer="labels" class="on">Labels</button>
+        <button data-layer="rays" class="on">Rays</button>
+        <button data-layer="fov" class="on">FOV</button>
+        <button data-layer="uncertainty" class="on">r95</button>
+        <button data-layer="radar" class="on">Radar</button>
+        <button data-layer="stations" class="on">Stations</button>
+        <button data-layer="trails" class="on">Trails</button>
+        <button data-layer="truth" class="on">Truth</button>
+        <button data-layer="enlarge" class="on" title="Draw drones and target enlarged (they are 0.35-0.5 m)">×4</button>
+      </div>
+    </div>
+    <div class="overlay bottom-left legend">
+      <span><i style="background:var(--master)"></i>master</span>
+      <span><i style="background:var(--slave)"></i>slave</span>
+      <span><i style="background:var(--failed)"></i>failed</span>
+      <span><i style="background:var(--target)"></i>target (truth)</span>
+      <span><i style="background:var(--fix)"></i>fix r50/r95</span>
+      <span><i style="background:var(--radar)"></i>radar 95 %</span>
+    </div>
+    <button id="logToggle" class="overlay bottom-right">Log</button>
+    <div id="logDrawer" class="drawer hidden">
+      <div class="drawer-head"><span>Launch log</span><span id="logPath" class="mono small muted"></span></div>
+      <pre id="log" class="mono"></pre>
+    </div>
+    <div id="toasts"></div>
+  </section>
+
+  <aside class="right panel">
+    <section class="card" id="cardMission">
+      <h2>Mission</h2>
+      <div class="kv">
+        <div><span>Mode</span><b id="mMode">–</b></div>
+        <div><span>Cue</span><b id="mCue">–</b></div>
+        <div><span>Master</span><b id="mMaster">–</b></div>
+        <div><span>Failed</span><b id="mFailed">–</b></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Localization</h2>
+      <div class="big">
+        <div><span class="num" id="fR95">–</span><span class="unit">m</span><div class="cap">r95 of the fix</div></div>
+        <div><span class="num" id="fErr">–</span><span class="unit">m</span><div class="cap">error vs truth</div></div>
+        <div><span class="num" id="fCov">–</span><span class="unit">%</span><div class="cap">inside r95</div></div>
+      </div>
+      <div class="kv small">
+        <div><span>Source</span><b id="fSrc">–</b></div>
+        <div><span>Observers</span><b id="fN">–</b></div>
+        <div><span>Track error</span><b id="fTrack">–</b></div>
+        <div><span>Updates / rejected</span><b id="fUpd">–</b></div>
+      </div>
+    </section>
+
+    <section class="card" id="cardCoords">
+      <h2>Target coordinates <span class="muted small">estimate, ±1σ</span></h2>
+      <div id="coords"><div class="muted small">no track yet</div></div>
+    </section>
+
+    <section class="card">
+      <h2>r95: radar vs cooperative</h2>
+      <div id="compare" class="compare"></div>
+      <div class="axis small muted"><span>1 m</span><span>10 m</span><span>100 m</span></div>
+    </section>
+
+    <section class="card">
+      <h2>Time budget <span class="muted small">slide 7</span></h2>
+      <div id="budget" class="budget"><div class="muted small">waits for the first cue</div></div>
+    </section>
+
+    <section class="card" id="cardDrones">
+      <h2>Drones</h2>
+      <table class="drones"><thead><tr><th></th><th>Phase</th><th>PX4</th><th>Alt</th><th>Station</th></tr></thead>
+        <tbody id="droneRows"></tbody></table>
+    </section>
+
+    <section class="card">
+      <h2>r95 and error over time <span class="muted small">log scale</span></h2>
+      <canvas id="chart" height="170"></canvas>
+      <div class="chart-legend small">
+        <span><i style="background:var(--radar)"></i>radar</span>
+        <span><i style="background:var(--slave)"></i>bearings</span>
+        <span><i style="background:var(--fix)"></i>fix r95</span>
+        <span><i style="background:var(--text)"></i>error</span>
+      </div>
+    </section>
+  </aside>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

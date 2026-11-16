@@ -1,0 +1,54 @@
+# Demo scenarios (step 5). `args` are sim.launch.py arguments; they replace the launch defaults,
+# and any argument given explicitly on the command line wins:
+#   scripts/run_sim.sh scenario:=s2            # or pick one in the web console (scripts/web.sh)
+#   scripts/run_sim.sh scenario:=s1 gnss:=l1 headless:=true
+# `watch` lists what to look at; the web console shows it with the scenario.
+
+s1:
+  title: Radar cue and scramble
+  summary: >-
+    Radar-equipped. The ground radar picks the target up at ~1.8 km; the drones scramble from
+    their docks to stations 75 deg apart and localize it by bearings only.
+  watch:
+    - radar r95 (~50 m at 1 km) vs the cooperative fix (~2.5 m) once on station
+    - slide-7 time budget vs the measured cue -> first fix -> on station
+  args: {target: straight, radar: true, auto_engage: true}
+
+s2:
+  title: Radar-free patrol and dispatch
+  summary: >-
+    No radar. The master patrols the threat sector at 70 m with its camera sweeping. Its first
+    detection starts a track from one bearing (range from the target's size in pixels), the
+    slaves scramble, and the fix tightens as the second and third bearings arrive.
+  watch:
+    - the single-bearing track (large uncertainty along the ray) before the slaves arrive
+    - how late the cue comes compared with S1 (detection at ~200-300 m instead of ~1.8 km)
+  args: {target: straight, radar: false, patrol: true, auto_engage: true}
+
+s3:
+  title: Co-located launch
+  summary: >-
+    All drones launch from one dock and observe from nearly the same direction (5 deg apart).
+    Bearings alone give a poor fix along the line of sight; adding the radar range fixes it.
+  watch:
+    - r95 bearings only vs bearings + radar (Monte Carlo at 150 m: 19.5 m -> 5.6 m)
+  args: {target: hover, radar: true, auto_engage: true, spawn: cluster, spread_deg: 5}
+
+s4:
+  title: Fast FPV attack
+  summary: >-
+    A 45 m/s FPV dives on the asset from 1.9 km. The radar cues early, but the time budget is
+    tight: compare the slide-7 T_rem with when the drones actually get a fix.
+  watch:
+    - predicted T_rem (deck: T_d 25 s, v_f 20 m/s) vs measured first fix and arrival
+  args: {target: fpv, radar: true, auto_engage: true}
+
+s5:
+  title: Master loss and takeover
+  summary: >-
+    The formation tracks an orbiting target. 25 s after it is on station the master fails
+    (lands, goes silent); the first slave's standby fusion takes over from its mirrored track
+    and the two drones left re-form 75 deg apart. Also: Fail master button / /drd/fail_master.
+  watch:
+    - the gap in the estimate (~1 s) and r95 with 2 drones instead of 3 (~3.1 m vs ~2.5 m)
+  args: {target: orbit, radar: true, auto_engage: true, fail_master_after: 25}
