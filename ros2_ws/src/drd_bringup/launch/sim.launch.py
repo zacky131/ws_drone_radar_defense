@@ -34,6 +34,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 from drd_bringup import rviz_config, scenarios
+from drd_fusion.core import LIVE as FUSION_LIVE
 from drd_world import make_world, models
 from drd_world import site as site_mod
 
@@ -73,6 +74,10 @@ ARGS = [
     ('patrol', 'false', 'the master patrols the site patrol arc from the start (radar-free, S2)'),
     ('fail_master_after', '0', 's after the formation is on station when the master fails (S5), '
                                '0 = only via /drd/fail_master'),
+    ('image_lock', 'true', 'gimbal follows the drone\'s own fresh detection (image lock), else the fused '
+                           'estimate (false = pointing before 2026-11-16)'),
+    ('reacquire_after', '3.0', 's without a cue before an engaged radar-free formation goes back to patrol '
+                               '(0 = stay engaged)'),
     ('seed', '-1', 'random seed of the sensor emulators (-1 = drd_sensors/config/sensors.yaml)'),
     ('record', 'false', 'record truth, aims, events and the live sensor/fusion outputs to '
                         'logs/sim/<time>/record (input of the sensor-replay Monte Carlo)'),
@@ -258,7 +263,9 @@ def setup(context):
                                                           'gnss': arg['gnss'], 'seed': int(arg['seed'])}]))
         if arg['record'] == 'true':
             meta = {k: arg[k] for k in ('scenario', 'n', 'target', 'target_delay', 'radar', 'gnss', 'spread_deg',
-                                        'patrol', 'fail_master_after', 'spawn', 'seed') if k in arg}
+                                        'patrol', 'fail_master_after', 'spawn', 'seed', 'image_lock',
+                                        'reacquire_after') if k in arg}
+            meta['fusion'] = {k: v for k, v in FUSION_LIVE.items() if v is not None}
             actions.append(Node(package='drd_sensors', executable='truth_recorder', name='truth_recorder',
                                 output='screen', parameters=[{**common, 'world': world, 'model': model,
                                                               'out': f'{log}/record', 'site': site_path,
@@ -275,7 +282,9 @@ def setup(context):
                                 'auto_engage': arg['auto_engage'] == 'true',
                                 'spread_deg': float(arg['spread_deg']),
                                 'patrol': arg['patrol'] == 'true',
-                                'fail_master_after': float(arg['fail_master_after'])}]))
+                                'fail_master_after': float(arg['fail_master_after']),
+                                'image_lock': arg['image_lock'] == 'true',
+                                'reacquire_after': float(arg['reacquire_after'])}]))
         actions.append(Node(package='drd_viz', executable='fusion_viz', name='fusion_viz',
                             output='screen', parameters=[{**common, 'site': site_path,
                                                           'marker_scale': scale}]))

@@ -26,6 +26,7 @@ DEFAULTS = dict(target_size=0.35, size_prior_sigma=0.25, size_sigma_px=1.0, sigm
 # heading/gimbal/boresight/sync biases carried in the covariance, not estimated) or 'estimate' (augmented
 # states, estimated); bias_errors: the sensors.yaml `errors` block; bias_gnss: its `gnss` block (tau,
 # common_fraction) to carry the GNSS origin errors as states too (None: white, in R); n_drones: observers.
+LIVE = dict(DEFAULTS, track_bias='consider')   # live nodes (master_fusion): Schmidt bias-aware track (Paper 1, C8)
 
 
 class Estimate:

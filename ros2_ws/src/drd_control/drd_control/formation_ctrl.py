@@ -45,7 +45,7 @@ import re
 
 import numpy as np
 import rclpy
-from drd_msgs.msg import RadarTrack, TargetEstimate
+from drd_msgs.msg import Bearing, RadarTrack, TargetEstimate
 from geometry_msgs.msg import PointStamped
 from px4_msgs.msg import OffboardControlMode, TrajectorySetpoint, VehicleCommand
 from rclpy.executors import ExternalShutdownException
@@ -97,6 +97,8 @@ class Drone:
         self.station = None           # current station (track phase)
         self.t_gimbal = -1e9
         self.t_gimbal_cfg = -1e9
+        self.det = None               # own latest detection: (stamp, origin, unit line of sight)
+        self.lock_range = None        # range used for the image-lock aim point
 
     def ref_offset(self, origin):
         p = self.lpos
@@ -132,6 +134,14 @@ class FormationCtrl(Node):
         patrol = self.declare_parameter('patrol', False).value
         self.fail_after = self.declare_parameter('fail_master_after', 0.0).value
         self.useful_r95 = self.declare_parameter('useful_r95', 10.0).value
+        # image lock (2026-11-16): a drone with its own detection younger than lock_hold s points along
+        # that line of sight (a real EO gimbal tracks the image), not at the fused estimate, which can
+        # drift along range while one camera sees a head-on target; false = the old estimate pointing
+        self.image_lock = self.declare_parameter('image_lock', True).value
+        self.lock_hold = self.declare_parameter('lock_hold', 2.0).value
+        # radar-free: no cue for reacquire_after s while engaged -> back to patrol (master sweeps,
+        # slaves hold), re-engage on the next detection; 0 = stay engaged on nothing (old behaviour)
+        self.reacquire_after = self.declare_parameter('reacquire_after', 3.0).value
         self.budget_cfg = {k: self.declare_parameter(f'budget_{k}', v).value
                            for k, v in (('v_f', 20.0), ('T_d', 25.0))}
 
@@ -147,6 +157,7 @@ class FormationCtrl(Node):
             d.pub_sp = self.create_publisher(TrajectorySetpoint, f'{d.prefix}/fmu/in/trajectory_setpoint', qos)
             d.pub_cmd = self.create_publisher(VehicleCommand, f'{d.prefix}/fmu/in/vehicle_command', qos)
             d.pub_aim = self.create_publisher(PointStamped, f'/drd/drone{i}/aim', 10)
+            self.create_subscription(Bearing, f'/drd/drone{i}/bearing', lambda m, d=d: self.on_bearing(d, m), 10)
             self.drones.append(d)
 
         self.mode = 'patrol' if self.patrol else 'standby'
@@ -156,6 +167,7 @@ class FormationCtrl(Node):
         self.radar = None
         self.axis = 0.0               # last target -> asset azimuth
         self.t_patrol = None
+        self.t_nocue = None           # since when an engaged formation has had no cue
         self.events = {}              # budget timeline (sim time)
         self.budget = None
         self.nav_names = {}
@@ -233,6 +245,11 @@ class FormationCtrl(Node):
             self.get_logger().warn(f'drone{m.host} is now the master')
             self.master = m.host
             self.assign(self.cue(self.get_clock().now().nanoseconds * 1e-9))
+
+    def on_bearing(self, d, m):
+        d.det = (Time.from_msg(m.header.stamp).nanoseconds * 1e-9,
+                 np.array([m.origin.x, m.origin.y, m.origin.z]),
+                 np.array([m.direction.x, m.direction.y, m.direction.z]))
 
     def on_fail_master(self, _req, res):
         if self.master in self.failed:
@@ -384,6 +401,17 @@ class FormationCtrl(Node):
         if self.auto_engage and self.mode in ('standby', 'patrol') and cue is not None:
             self.get_logger().info(f'auto engage on {cue[2]} cue')
             self.engage()
+        self.t_nocue = None if cue is not None or self.mode != 'engage' else (self.t_nocue or now)
+        if self.patrol is not None and self.reacquire_after > 0 and self.t_nocue is not None \
+                and now - self.t_nocue > self.reacquire_after:
+            self.get_logger().warn(f'no cue for {self.reacquire_after:.0f} s: back to patrol, re-engage on the next detection')
+            self.mode, self.t_nocue = 'patrol', None
+            m = self.drones[self.master]
+            if m.phase == 'track':
+                m.phase, m.station = 'patrol', None
+            for d in self.alive():   # slaves hold where they are
+                if d.phase == 'track':
+                    d.station = None
         if self.mode == 'patrol':
             d = self.drones[self.master]
             if d.phase == 'idle' and d.position(self.origin) is not None and d.status is not None:
@@ -457,7 +485,17 @@ class FormationCtrl(Node):
             return
 
         if cue is not None:
-            self.aim(d, pos, cue[0], now)
+            self.aim(d, pos, self.lock_point(d, cue[0], now), now)
+
+    def lock_point(self, d, cue_pos, now):
+        """Aim point: along the drone's own fresh detection (image lock) at the fused range, else the cue."""
+        det = d.det
+        if not self.image_lock or det is None or now - det[0] > self.lock_hold:
+            d.lock_range = None
+            return cue_pos
+        r = float(np.linalg.norm(cue_pos - det[1]))
+        d.lock_range = r if d.lock_range is None else d.lock_range + 0.2 * (r - d.lock_range)
+        return det[1] + det[2] * d.lock_range
 
     def aim(self, d, pos, target, now):
         """Point the gimbal and tell the camera model where."""

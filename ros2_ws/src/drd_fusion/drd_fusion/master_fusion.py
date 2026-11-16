@@ -38,7 +38,7 @@ from rclpy.node import Node
 from rclpy.time import Time
 from std_msgs.msg import String
 
-from drd_fusion.core import DEFAULTS, FusionCore
+from drd_fusion.core import LIVE, FusionCore
 from drd_world.roles import FAILED_TOPIC, failed_set, latched
 
 
@@ -65,7 +65,7 @@ class MasterFusion(Node):
         self.active = not self.declare_parameter('standby', False).value
         self.takeover_timeout = self.declare_parameter('takeover_timeout', 1.0).value
         self.frame = self.declare_parameter('map_frame', 'map').value
-        live = dict(DEFAULTS, track_bias='consider')   # live default: Schmidt bias-aware track (Paper 1, C8)
+        live = LIVE
         params = {k: self.declare_parameter(k, v).value for k, v in live.items() if v is not None and k != 'n_drones'}
         if params['track_bias'] != 'none':   # the bias states follow the sensors' error budget (sensors.yaml)
             from drd_sensors.model import load_config
