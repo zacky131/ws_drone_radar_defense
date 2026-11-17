@@ -21,12 +21,15 @@ NAN = float('nan')
 
 DEFAULTS = dict(target_size=0.35, size_prior_sigma=0.25, size_sigma_px=1.0, sigma_accel=6.0, replay_window=2.0,
                 lost_timeout=4.0, bearing_fresh=0.5, radar_fresh=5.0, radar_velocity_sigma=5.0,
-                track_bias='none', bias_errors=None, bias_gnss=None, n_drones=0)
+                track_bias='none', bias_errors=None, bias_gnss=None, n_drones=0, size_range=False)
 # track_bias: 'none' (biases as white noise in R, the original track), 'consider' (Schmidt-Kalman: per-drone
 # heading/gimbal/boresight/sync biases carried in the covariance, not estimated) or 'estimate' (augmented
 # states, estimated); bias_errors: the sensors.yaml `errors` block; bias_gnss: its `gnss` block (tau,
 # common_fraction) to carry the GNSS origin errors as states too (None: white, in R); n_drones: observers.
-LIVE = dict(DEFAULTS, track_bias='consider')   # live nodes (master_fusion): Schmidt bias-aware track (Paper 1, C8)
+# size_range (needs track_bias != none, 2026-11-17): while one camera alone sees the target and no radar is
+# fresh, every detection also updates the range from the target's apparent size, with the unknown size
+# (size_prior_sigma, relative) as a constant bias state; without it a single-camera track collapses in range.
+LIVE = dict(DEFAULTS, track_bias='consider', size_range=True)   # live nodes (master_fusion): Schmidt bias-aware track (Paper 1, C8)
 
 
 class Estimate:
@@ -60,7 +63,9 @@ class FusionCore:
         self.radar_vel_sigma = p['radar_velocity_sigma']
         self.log = log or (lambda s: None)
         self.track_bias = p['track_bias']
-        self.bias = BiasModel(p['bias_errors'], p['n_drones'], p['bias_gnss']) if self.track_bias != 'none' else None
+        self.size_range = bool(p['size_range']) and self.track_bias != 'none'
+        self.bias = BiasModel(p['bias_errors'], p['n_drones'], p['bias_gnss'],
+                              self.size_prior if self.size_range else None) if self.track_bias != 'none' else None
         self.consider = 6 if self.track_bias == 'consider' else None
         self.latest = {}       # observer -> latest Ray
         self.radar = None      # latest radar report
@@ -133,11 +138,16 @@ class FusionCore:
                     x, P, ok = ekf.update_bearing(x, P, e[3])
                 else:
                     x, P, ok = ekf.update_bearing_bias(x, P, e[3], self.bias, self.consider is not None)
+            elif e[2] == 'size':
+                o, y, var = e[3]
+                x, P, ok = ekf.update_size(x, P, o, y, var, self.bias.size_index(), self.consider)
             else:
                 x, P, ok = ekf.update_position(x, P, e[3].p, e[3].cov, self.consider)
             t = e[0]
             e[4], e[5], e[6] = x, P, ok
         new = self.hist[i]   # count the inserted measurement once, not on every replay
+        if new[2] == 'size':   # rides on its bearing: not counted, does not keep the track alive
+            return
         self.counts['updates' if new[6] else 'rejected'] += 1
         if new[6]:
             self.t_accept = max(self.t_accept, new[0])
@@ -164,8 +174,37 @@ class FusionCore:
                 p, P, r = self.single_ray(ray, msg)
                 self.start(ray.t, p, np.zeros(3), P, 20.0 ** 2 * np.eye(3),
                            f'1 bearing of drone{ray.observer}, range {r:.0f} m from target size')
+                if self.size_range:
+                    self.size_start(ray, msg)
             return
         self.add(ray.t, 'bearing', ray)
+        if self.size_range and msg.size_px > 0 and msg.ifov > 0 and self.alone(ray):
+            self.add(ray.t, 'size', (ray.o, math.log(self.target_size / (msg.size_px * msg.ifov)),
+                                     (self.size_px_sigma / msg.size_px) ** 2))
+
+    def alone(self, ray):
+        """True if no other camera has a fresh ray and no radar report is fresh at the ray's time."""
+        if self.radar is not None and ray.t - self.radar.t < self.radar_fresh:
+            return False
+        return not any(o != ray.observer and abs(ray.t - r.t) < self.fresh for o, r in self.latest.items())
+
+    def size_start(self, ray, msg):
+        """A single-ray start with the size state: along-ray variance = white pixel part + size state,
+        correlated with it (p = o + r exp(b_s) u)."""
+        t, x, P = self.base
+        i = self.bias.size_index()
+        r = self.target_size / (msg.size_px * msg.ifov) * math.exp(x[i])
+        u = ray.u
+        x = x.copy()
+        x[0:3] = ray.o + r * u
+        along = np.outer(u, u)
+        s_perp2 = (r * msg.sigma_angle) ** 2 + msg.sigma_origin_h ** 2
+        pbb = P[i, i]
+        P = P.copy()
+        P[0:3, 0:3] = (r * self.size_px_sigma / msg.size_px) ** 2 * along + r * r * pbb * along + \
+            s_perp2 * (np.eye(3) - along)
+        P[0:3, i] = P[i, 0:3] = r * pbb * u
+        self.base = (t, x, P)
 
     def single_ray(self, ray, msg):
         """Position and covariance from one bearing, the range from the apparent size."""

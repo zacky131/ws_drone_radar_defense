@@ -485,9 +485,9 @@ class FormationCtrl(Node):
             return
 
         if cue is not None:
-            self.aim(d, pos, self.lock_point(d, cue[0], now), now)
+            self.aim(d, pos, self.lock_point(d, pos, cue[0], now), now)
 
-    def lock_point(self, d, cue_pos, now):
+    def lock_point(self, d, pos, cue_pos, now):
         """Aim point: along the drone's own fresh detection (image lock) at the fused range, else the cue."""
         det = d.det
         if not self.image_lock or det is None or now - det[0] > self.lock_hold:
@@ -495,7 +495,10 @@ class FormationCtrl(Node):
             return cue_pos
         r = float(np.linalg.norm(cue_pos - det[1]))
         d.lock_range = r if d.lock_range is None else d.lock_range + 0.2 * (r - d.lock_range)
-        return det[1] + det[2] * d.lock_range
+        # never closer than where the drone is now + 50 m along the ray: a cue that drifted onto the
+        # drone would otherwise put the aim point behind it (E4d: the master looked 172 deg away)
+        reach = max(d.lock_range, float(np.linalg.norm(pos - det[1])) + 50.0)
+        return det[1] + det[2] * reach
 
     def aim(self, d, pos, target, now):
         """Point the gimbal and tell the camera model where."""

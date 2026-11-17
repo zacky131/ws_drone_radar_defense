@@ -177,3 +177,18 @@ def update_bearing_bias(x, P, ray, bias, consider, iterations=4):
     K[first:, :] = 0.0
     I_KH = np.eye(n) - K @ H
     return xi, I_KH @ P @ I_KH.T + K @ R @ K.T, True
+
+
+def update_size(x, P, o, y, var, idx, consider=None, gate=10.83):
+    """Range from the target's apparent size: y = ln(S_assumed / (size_px * ifov)) = ln|p - o| - b_s,
+    with b_s = x[idx] = ln(S_true / S_assumed) (constant consider/estimate state) and var the white
+    pixel-noise part, (sigma_px / size_px)^2. Gate chi2(1) at p = 0.001."""
+    d = x[0:3] - o
+    r = float(np.linalg.norm(d))
+    if r < 1.0:
+        return x, P, False
+    H = np.zeros((1, len(x)))
+    H[0, 0:3] = d / r ** 2
+    H[0, idx] = -1.0
+    innov = np.array([y - (math.log(r) - x[idx])])
+    return _update(x, P, innov, H, np.array([[var]]), gate, consider)

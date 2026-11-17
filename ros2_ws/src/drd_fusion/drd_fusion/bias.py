@@ -5,7 +5,9 @@ Per drone, six angle/time states in this order: heading (rad, about the vertical
 in units of the receiver's reported 1 sigma (the bearing's sigma_origin_h/v), and three shared GNSS
 states if gnss.common_fraction > 0. Each is a first-order Gauss-Markov process with the 1 sigma and
 correlation time of the sensors.yaml error budget (`errors`, `gnss`): tau None = constant for the run,
-tau 0 = white. The state vector of the track is [p, v, drone 0 biases, drone 1 biases, ..., shared GNSS].
+tau 0 = white. The state vector of the track is [p, v, drone 0 biases, drone 1 biases, ..., shared GNSS,
+target size]. With `size_sigma` the last state is ln(true / assumed target size), constant, 1 sigma
+`size_sigma` (the unknown size behind the range-from-size measurement, 2026-11-17).
 """
 
 import math
@@ -17,7 +19,7 @@ NAMES = ('heading', 'gimbal_r', 'gimbal_u', 'boresight_r', 'boresight_u', 'sync'
 
 
 class BiasModel:
-    def __init__(self, errors, n, gnss=None):
+    def __init__(self, errors, n, gnss=None, size_sigma=None):
         self.n = n
         e = errors
         sig = [e['heading']['sigma_deg'] * DEG] + [e['gimbal']['sigma_deg'] * DEG] * 2 + \
@@ -30,9 +32,16 @@ class BiasModel:
             sig += [1.0] * 3
             tau += [gnss.get('tau')] * 3
         self.per_drone = len(sig)
-        self.sigma = np.array(sig * n + ([1.0] * 3 if self.common > 0 else []))
-        self.tau = tau * n + ([gnss.get('tau')] * 3 if self.common > 0 else [])
+        self.target_size = size_sigma is not None
+        self.sigma = np.array(sig * n + ([1.0] * 3 if self.common > 0 else []) +
+                              ([float(size_sigma)] if self.target_size else []))
+        self.tau = tau * n + ([gnss.get('tau')] * 3 if self.common > 0 else []) + \
+            ([None] if self.target_size else [])
         self.size = len(self.sigma)
+
+    def size_index(self):
+        """Index of the target-size state (None without it)."""
+        return 6 + self.size - 1 if self.target_size else None
 
     def gnss_index(self, drone):
         """Index of the drone's own GNSS states (None without the GNSS model)."""
