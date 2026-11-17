@@ -1,0 +1,4 @@
+# CMake's FindPython3 prefers versioned names on PATH and would pick the uv-managed
+# ~/.local/bin/python3.12 (no empy etc.); interface packages need the system Python.
+build:
+  cmake-args: ["-DPython3_EXECUTABLE=/usr/bin/python3"]

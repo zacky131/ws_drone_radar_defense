@@ -1,10 +1,12 @@
 # Code only (user decision 2026-11-16): everything is ignored except the ROS 2 sources, scripts and
-# tests. Data, results, docs, decks, videos and drone_radar.pptx (confidential) stay out of git.
+# tests (+ the repository README/media in .github/ and the colcon defaults, 2026-11-17). Data, results, docs, decks, videos and drone_radar.pptx (confidential) stay out of git.
 /*
 !/.gitignore
+!/.github/
 !/ros2_ws/
 /ros2_ws/*
 !/ros2_ws/src/
+!/ros2_ws/colcon_defaults.yaml
 !/scripts/
 !/tests/
 
